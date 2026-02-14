@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Garage</title>
+
+<style>
+body{
+margin:0;
+font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;
+background:#000;
+color:white;
+}
+
+.container{
+max-width:420px;
+margin:auto;
+padding:20px;
+}
+
+.topBar{
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+
+#analysisBtn{
+font-size:22px;
+cursor:pointer;
+}
+
+.card{
+background:#1c1c1e;
+padding:14px;
+border-radius:16px;
+margin-top:12px;
+position:relative;
+}
+
+.projectCard{
+display:flex;
+align-items:center;
+gap:12px;
+}
+
+.thumbSmall{
+width:60px;
+height:60px;
+border-radius:14px;
+background:#2c2c2e;
+display:flex;
+align-items:center;
+justify-content:center;
+overflow:hidden;
+cursor:pointer;
+flex-shrink:0;
+font-size:22px;
+color:#888;
+}
+
+.thumbSmall img{
+width:100%;
+height:100%;
+object-fit:cover;
+}
+
+.progress{
+height:6px;
+background:#333;
+border-radius:6px;
+margin-top:6px;
+overflow:hidden;
+}
+
+.bar{
+height:100%;
+background:#0a84ff;
+}
+
+button{
+width:100%;
+padding:14px;
+margin-top:12px;
+border:none;
+border-radius:14px;
+background:#0a84ff;
+color:white;
+font-weight:600;
+}
+
+input{
+width:100%;
+padding:12px;
+margin-top:10px;
+border-radius:12px;
+border:none;
+background:#2c2c2e;
+color:white;
+}
+
+.hidden{
+display:none;
+}
+
+.popupOverlay{
+position:fixed;
+inset:0;
+background:rgba(0,0,0,0.6);
+display:none;
+justify-content:center;
+align-items:center;
+z-index:999;
+}
+
+.popupBox{
+background:#1c1c1e;
+padding:20px;
+border-radius:18px;
+width:90%;
+max-width:340px;
+text-align:center;
+}
+
+.areaBtn{
+width:100%;
+margin-top:8px;
+padding:12px;
+border:none;
+border-radius:12px;
+background:#2c2c2e;
+color:white;
+}
+
+.signature{
+text-align:center;
+margin-top:40px;
+font-size:12px;
+color:#666;
+letter-spacing:1px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<!-- HOME -->
+<div id="home">
+<div class="topBar">
+<h2>Garage</h2>
+<div id="analysisBtn">📊</div>
+</div>
+
+<div id="projects"></div>
+<button id="newProjectBtn">＋ Neues Projekt</button>
+
+<div class="signature">
+Project Garage by aalex.7741
+</div>
+</div>
+
+<!-- CREATE -->
+<div id="create" class="hidden">
+<h2>Neues Projekt</h2>
+<input id="projectName" placeholder="Projekt Name">
+<button id="createBtn">Erstellen</button>
+<button id="backFromCreate">Zurück</button>
+</div>
+
+<!-- PROJECT VIEW -->
+<div id="projectView" class="hidden">
+<h2 id="projectTitle"></h2>
+<div id="parts"></div>
+<button id="addPartBtn">＋ Teil hinzufügen</button>
+<button id="backHomeBtn">Zurück</button>
+</div>
+
+<!-- ADD PART -->
+<div id="addPart" class="hidden">
+<h2>Teil hinzufügen</h2>
+<input id="partCategory" placeholder="Kategorie (z.B. Zylinder">
+<input id="partName" placeholder="Name (z.B. Airsal 70cc Streetrace">
+<input id="partPrice" type="number" placeholder="Preis €">
+<button id="savePartBtn">Speichern</button>
+<button id="backToProjectBtn">Zurück</button>
+</div>
+
+<input type="file" id="imageInput" accept="image/*" class="hidden">
+
+</div>
+
+<!-- Bereich Popup -->
+<div id="areaPopup" class="popupOverlay">
+<div class="popupBox">
+<h3>Welcher Bereich?</h3>
+<button class="areaBtn" data-area="Motor">Motor</button>
+<button class="areaBtn" data-area="Antrieb">Antrieb</button>
+<button class="areaBtn" data-area="Bremse">Bremse</button>
+<button class="areaBtn" data-area="Optik">Optik</button>
+<button class="areaBtn" data-area="Elektrik">Elektrik</button>
+<button class="areaBtn" data-area="Sonstiges">Sonstiges</button>
+</div>
+</div>
+
+<!-- Analyse Popup -->
+<div id="analysisPopup" class="popupOverlay">
+<div class="popupBox">
+<h3>Budget Analyse</h3>
+<select id="analysisProjectSelect"></select>
+<canvas id="chartCanvas" width="250" height="250"></canvas>
+<div id="chartLegend" style="margin-top:15px;text-align:left;font-size:14px;"></div>
+<button id="closeAnalysisBtn">Schließen</button>
+</div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function(){
+
+let projects = JSON.parse(localStorage.getItem("garage")) || [];
+let current = null;
+let imageTargetIndex = null;
+
+function save(){
+localStorage.setItem("garage", JSON.stringify(projects));
+}
+
+function renderHome(){
+let list=document.getElementById("projects");
+list.innerHTML="";
+
+projects.forEach((p,i)=>{
+let total=p.parts.length;
+let done=p.parts.filter(x=>x.done).length;
+let percent= total?Math.round(done/total*100):0;
+
+list.innerHTML+=`
+<div class="card projectCard">
+
+<div class="thumbSmall" id="thumb${i}">
+${p.image ? `<img src="${p.image}">` : "＋"}
+</div>
+
+<div id="open${i}" style="flex:1;cursor:pointer;">
+<strong>${p.name}</strong><br>
+${percent}%
+<div class="progress">
+<div class="bar" style="width:${percent}%"></div>
+</div>
+</div>
+
+<div id="delete${i}" style="
+position:absolute;
+right:14px;
+top:14px;
+color:#ff453a;
+font-weight:bold;
+cursor:pointer;
+">✕</div>
+
+</div>
+`;
+
+document.getElementById("open"+i).onclick=function(){
+openProject(i);
+};
+
+document.getElementById("thumb"+i).onclick=function(e){
+e.stopPropagation();
+imageTargetIndex=i;
+document.getElementById("imageInput").click();
+};
+
+let delBtn=document.getElementById("delete"+i);
+let deleteStep=0;
+
+delBtn.onclick=function(e){
+e.stopPropagation();
+
+if(deleteStep===0){
+deleteStep=1;
+delBtn.innerText="Sicher?";
+delBtn.style.color="#ff9f0a";
+
+}else if(deleteStep===1){
+deleteStep=2;
+delBtn.innerText="Wirklich?";
+delBtn.style.color="#ff375f";
+
+}else{
+projects.splice(i,1);
+save();
+renderHome();
+}
+};
+
+});
+}
+
+document.getElementById("imageInput").addEventListener("change",function(e){
+let file=e.target.files[0];
+if(!file) return;
+let reader=new FileReader();
+reader.onload=function(){
+projects[imageTargetIndex].image=reader.result;
+save();
+renderHome();
+};
+reader.readAsDataURL(file);
+});
+
+function openProject(i){
+current=i;
+document.getElementById("home").classList.add("hidden");
+document.getElementById("projectView").classList.remove("hidden");
+document.getElementById("projectTitle").innerText=projects[i].name;
+renderProject();
+}
+
+function renderProject(){
+let list=document.getElementById("parts");
+list.innerHTML="";
+projects[current].parts.forEach((part,i)=>{
+let checked=part.done?"checked":"";
+list.innerHTML+=`
+<div class="card">
+<input type="checkbox" id="chk${i}" ${checked}>
+<strong>${part.category}</strong><br>
+${part.name} - €${part.price}
+</div>
+`;
+});
+projects[current].parts.forEach((part,i)=>{
+document.getElementById("chk"+i).onchange=function(){
+projects[current].parts[i].done=this.checked;
+save();
+renderHome();
+};
+});
+}
+
+function showCreate(){
+document.getElementById("home").classList.add("hidden");
+document.getElementById("create").classList.remove("hidden");
+}
+
+function backHome(){
+document.getElementById("create").classList.add("hidden");
+document.getElementById("projectView").classList.add("hidden");
+document.getElementById("addPart").classList.add("hidden");
+document.getElementById("home").classList.remove("hidden");
+renderHome();
+}
+
+function createProject(){
+let name=document.getElementById("projectName").value;
+if(!name)return;
+projects.push({name:name,parts:[],image:null});
+save();
+document.getElementById("projectName").value="";
+backHome();
+}
+
+function showAddPart(){
+document.getElementById("projectView").classList.add("hidden");
+document.getElementById("addPart").classList.remove("hidden");
+}
+
+function backToProject(){
+document.getElementById("addPart").classList.add("hidden");
+document.getElementById("projectView").classList.remove("hidden");
+renderProject();
+}
+
+function addPart(){
+let cat=document.getElementById("partCategory").value;
+let name=document.getElementById("partName").value;
+let price=document.getElementById("partPrice").value;
+
+if(!cat||!name||!price)return;
+
+projects[current].parts.push({
+category:cat,
+name:name,
+price:price,
+done:false,
+area:null
+});
+
+save();
+
+document.getElementById("partCategory").value="";
+document.getElementById("partName").value="";
+document.getElementById("partPrice").value="";
+
+document.getElementById("areaPopup").style.display="flex";
+}
+
+document.querySelectorAll(".areaBtn").forEach(btn=>{
+btn.onclick=function(){
+let lastIndex=projects[current].parts.length-1;
+projects[current].parts[lastIndex].area=this.dataset.area;
+save();
+document.getElementById("areaPopup").style.display="none";
+backToProject();
+};
+});
+
+function showAnalysis(){
+let select=document.getElementById("analysisProjectSelect");
+select.innerHTML="";
+projects.forEach((p,i)=>{
+select.innerHTML+=`<option value="${i}">${p.name}</option>`;
+});
+drawChart(select.value);
+select.onchange=function(){drawChart(this.value);};
+document.getElementById("analysisPopup").style.display="flex";
+}
+
+function drawChart(index){
+
+let totals={Motor:0,Antrieb:0,Bremse:0,Optik:0,Elektrik:0,Sonstiges:0};
+
+projects[index].parts.forEach(part=>{
+if(part.area) totals[part.area]+=Number(part.price||0);
+});
+
+let totalMoney=Object.values(totals).reduce((a,b)=>a+b,0);
+
+let canvas=document.getElementById("chartCanvas");
+let ctx=canvas.getContext("2d");
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+let legend=document.getElementById("chartLegend");
+legend.innerHTML="";
+
+if(totalMoney===0)return;
+
+let colors={
+Motor:"#0a84ff",
+Antrieb:"#30d158",
+Bremse:"#ff9f0a",
+Optik:"#ff375f",
+Elektrik:"#64d2ff",
+Sonstiges:"#bf5af2"
+};
+
+let startAngle=0;
+
+Object.keys(totals).forEach(area=>{
+let value=totals[area];
+if(value===0)return;
+
+let slice=(value/totalMoney)*2*Math.PI;
+
+ctx.beginPath();
+ctx.moveTo(125,125);
+ctx.arc(125,125,100,startAngle,startAngle+slice);
+ctx.closePath();
+ctx.fillStyle=colors[area];
+ctx.fill();
+
+startAngle+=slice;
+
+let percent=Math.round((value/totalMoney)*100);
+
+legend.innerHTML+=`
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+<div style="display:flex;align-items:center;gap:8px;">
+<div style="width:12px;height:12px;border-radius:50%;background:${colors[area]};"></div>
+<span>${area}</span>
+</div>
+<div>${value}€ (${percent}%)</div>
+</div>
+`;
+});
+}
+
+document.getElementById("analysisBtn").onclick=showAnalysis;
+document.getElementById("closeAnalysisBtn").onclick=function(){
+document.getElementById("analysisPopup").style.display="none";
+};
+document.getElementById("newProjectBtn").onclick=showCreate;
+document.getElementById("createBtn").onclick=createProject;
+document.getElementById("backFromCreate").onclick=backHome;
+document.getElementById("backHomeBtn").onclick=backHome;
+document.getElementById("addPartBtn").onclick=showAddPart;
+document.getElementById("savePartBtn").onclick=addPart;
+document.getElementById("backToProjectBtn").onclick=backToProject;
+
+renderHome();
+
+});
+</script>
+
+</body>
+</html>
